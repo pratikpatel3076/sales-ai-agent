@@ -40,6 +40,8 @@ async def lifespan(app: FastAPI):
     if settings.APP_ENV == "production":
         if not settings.AUTH_REQUIRED or not settings.JWT_SECRET or not settings.INTERNAL_API_KEY:
             raise RuntimeError("Production requires AUTH_REQUIRED, JWT_SECRET, and INTERNAL_API_KEY")
+        if settings.ENCRYPTION_KEY == type(settings).model_fields["ENCRYPTION_KEY"].default:
+            raise RuntimeError("Production requires a private ENCRYPTION_KEY; the default one is public")
     if settings.USE_SQLITE and not inspect(engine).get_table_names():
         # SQLite is the zero-configuration local fallback. Ensure a fresh local
         # database is usable even when Alembic has not been run yet. Existing
@@ -119,8 +121,6 @@ async def security_middleware(request: Request, call_next):
             "/redoc",
             "/openapi.json",
         }
-        or request.url.path.startswith("/api/v1/copilot")
-        or request.url.path.startswith("/api/ai/api/v1/copilot")
         or not getattr(settings, "AUTH_REQUIRED", False)
     )
 

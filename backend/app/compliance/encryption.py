@@ -14,6 +14,9 @@ try:
     # Test key validity
     cipher = Fernet(key)
 except Exception as e:
+    if settings.APP_ENV == "production":
+        # A random key would make everything saved unreadable after a restart
+        raise RuntimeError("ENCRYPTION_KEY is not a valid Fernet key") from e
     logger.warning(f"Invalid ENCRYPTION_KEY provided: {e}. Generating a temporary development key.")
     # For safe fallback in tests/dev if the provided key is invalid
     key = Fernet.generate_key()
