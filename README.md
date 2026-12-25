@@ -183,28 +183,24 @@ grounding coverage, a safe/unsafe verdict, and whether human review is required.
 ```mermaid
 stateDiagram-v2
     [*] --> transcribe
-    transcribe --> analyze: transcript available
-    transcribe --> recover: transcription failed
-
-    state analyze {
-        [*] --> detect_intent
-        [*] --> detect_sentiment
-        [*] --> extract_entities
-    }
-
-    analyze --> retrieve
-    retrieve --> generate_response: evidence found
-    retrieve --> insufficient_context: no adequate evidence
-    generate_response --> recommend_action
-    insufficient_context --> recommend_action
-    recommend_action --> validate
-    validate --> assemble: safe
-    validate --> safe_fallback: unsafe or invalid
-    safe_fallback --> assemble
+    transcribe --> detect_intent
+    transcribe --> detect_sentiment
+    transcribe --> extract_entities
+    detect_intent --> retrieve
+    detect_sentiment --> retrieve
+    extract_entities --> retrieve
+    retrieve --> generate_response: enough evidence
+    retrieve --> fallback_response: not enough evidence
+    generate_response --> validate_response
+    fallback_response --> validate_response
+    validate_response --> assemble
     assemble --> [*]
-
-    recover --> assemble
 ```
+
+`generate_response` writes the suggestion and picks the next best action in
+parallel. `validate_response` replaces an unsafe suggestion with the safe
+fallback. If transcription fails, the run stops and the client receives an
+`error` event.
 
 Post-call CRM summarization is invoked when the session receives a `call_end`
 event. It reuses the accumulated graph state but is not placed on the latency-
@@ -213,71 +209,150 @@ critical path for every utterance.
 ## Final output contract
 
 The external JSON response is versioned and contains agent-level confidence and
-traceable retrieval evidence:
+traceable retrieval evidence. Over the WebSocket it is the `result` field of a
+`copilot_result` event. Null fields are left out of this example:
 
 ```json
 {
   "schema_version": "1.0",
+  "request_id": "0b0f5d1e-6c1c-4d0e-9a55-2f1f3f1f7a10",
   "session_id": "5ca5a3e9-7558-4616-8f35-1da845b534a3",
+  "sequence_number": 3,
+  "latest_transcript": "I earn 60,000 rupees a month in Bengaluru. Can I use Pay-in-3?",
   "intent": "eligibility",
   "sentiment": "neutral",
   "entities": {
-    "salary": {"amount": 60000, "currency": "INR"},
-    "city": "Bengaluru"
+    "salary": {
+      "value": {"amount": "60000", "currency": "INR"},
+      "confidence": 0.97,
+      "evidence": {"text": "60,000 rupees a month"}
+    },
+    "city": {
+      "value": "Bengaluru",
+      "confidence": 0.98,
+      "evidence": {"text": "in Bengaluru"}
+    }
   },
   "retrieved_context": [
     {
-      "chunk_id": "eligibility.pdf:2:8b61f4",
+      "chunk_id": "eligibility:0:9972607a29f4",
+      "document_id": "eligibility",
       "text": "Example approved knowledge-base excerpt.",
       "source": "eligibility.pdf",
-      "page": 2,
+      "title": "Eligibility",
+      "page_number": 2,
       "relevance_score": 0.91
     }
   ],
   "suggested_response": {
     "text": "Example grounded suggestion for the sales representative.",
-    "citations": ["eligibility.pdf:2:8b61f4"]
+    "grounded_claims": [
+      {
+        "claim": "Example approved excerpt.",
+        "citation_chunk_ids": ["eligibility:0:9972607a29f4"]
+      }
+    ],
+    "citation_chunk_ids": ["eligibility:0:9972607a29f4"],
+    "is_fallback": false,
+    "requires_human_review": false,
+    "confidence": 0.94
   },
-  "next_best_action": "ask_clarifying_question",
-  "crm_summary": null,
+  "next_best_action": {
+    "action": "ask_clarifying_question",
+    "rationale": "Example reason for the recommended action.",
+    "confidence": 0.92,
+    "requires_confirmation": true
+  },
   "guardrail": {
     "is_safe": true,
     "is_grounded": true,
+    "valid_json": true,
+    "contains_unsupported_financial_advice": false,
+    "grounding_coverage": 1.0,
+    "claim_checks": [
+      {
+        "claim": "Example approved excerpt.",
+        "cited_chunk_ids": ["eligibility:0:9972607a29f4"],
+        "supported_chunk_ids": ["eligibility:0:9972607a29f4"],
+        "is_supported": true,
+        "support_score": 1.0
+      }
+    ],
+    "violations": [],
     "requires_human_review": false,
-    "violations": []
+    "final_response": {
+      "text": "Example grounded suggestion for the sales representative.",
+      "grounded_claims": [
+        {
+          "claim": "Example approved excerpt.",
+          "citation_chunk_ids": ["eligibility:0:9972607a29f4"]
+        }
+      ],
+      "citation_chunk_ids": ["eligibility:0:9972607a29f4"],
+      "is_fallback": false,
+      "requires_human_review": false,
+      "confidence": 0.94
+    }
   },
-  "confidence": 0.91
+  "confidence": 0.91,
+  "agent_confidences": {
+    "intent": 0.96,
+    "sentiment": 0.93,
+    "entities": 0.97,
+    "retrieval": 0.91,
+    "response": 0.94,
+    "next_action": 0.92
+  },
+  "issues": [],
+  "generated_at": "2026-01-15T09:30:00Z"
 }
 ```
 
 `retrieved_context` is an array rather than a single string so the system retains
-source attribution. A CRM summary is `null` during the live call and populated on
-the final call event.
+source attribution. The top-level `confidence` is the lowest of the agent
+confidences. The CRM summary is not part of this payload: after `call_end` it
+arrives in a separate `crm_summary` event.
 
-## Planned project layout
+## Project layout
 
 ```text
-ai/
-├── agents/       # Isolated domain agents and agent-specific collaborators
-├── api/          # FastAPI HTTP and WebSocket transport
-├── config/       # Environment settings, logging, and dependency composition
-├── models/       # Gemini, embedding, and Whisper provider adapters
-├── orchestrator/ # LangGraph state, nodes, routing, and compiled workflow
-├── prompts/      # Small version-controlled prompts, one concern per module
-├── schemas/      # Pydantic boundary and domain models
-├── services/     # Stateful audio, session, document, and vector-store services
-├── utils/        # Dependency-free shared utilities
-└── main.py       # FastAPI application factory and process entry point
+ai/                 # AI co-pilot service
+├── agents/         # Isolated domain agents and agent-specific collaborators
+├── api/            # FastAPI HTTP and WebSocket transport
+├── config/         # Environment settings, logging, and dependency composition
+├── models/         # Gemini, embedding, and Whisper provider adapters
+├── orchestrator/   # LangGraph state, nodes, routing, and compiled workflow
+├── prompts/        # Small version-controlled prompts, one concern per module
+├── schemas/        # Pydantic boundary and domain models
+├── services/       # Stateful audio, session, document, and vector-store services
+├── utils/          # Shared utilities
+├── security.py     # Access-token validation
+└── main.py         # FastAPI application factory and process entry point
+backend/            # Core API; also imports code from ai/
+├── alembic/        # Database migrations
+├── app/            # FastAPI app: login, customers, calls, CRM, and encryption
+├── scripts/        # User creation
+└── tests/          # Core API tests
+frontend/           # Next.js sales-agent console
+├── app/            # Routes and layouts
+├── components/     # Shared UI components
+├── features/       # Feature modules such as calls, CRM, and analytics
+└── lib/            # API client, stores, and constants
+data/               # Knowledge documents and local Chroma storage
+docs/               # Architecture review and verification report
+scripts/            # Document ingestion, demo data, and workflow checks
+tests/              # AI service tests
 ```
 
-Tests mirror production boundaries under `tests/unit` and `tests/integration`.
+AI service tests mirror production boundaries under `tests/unit` and
+`tests/integration`; core API tests live in `backend/tests`.
 Runtime knowledge is mounted under `data/documents`; local Chroma persistence is
 stored under `data/chroma` and excluded from version control.
 
 ## Configuration
 
 All secrets and deployment-specific settings are supplied through environment
-variables. The eventual `.env.example` will document the complete set, including:
+variables. `.env.example` lists the settings, including:
 
 ```dotenv
 APP_ENV=development
@@ -301,6 +376,7 @@ Install the existing services and frontend without changing their architecture:
 
 ```bash
 python -m venv .venv
+source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 cp .env.example .env
@@ -308,20 +384,20 @@ cd frontend && npm install && cd ..
 cd backend && alembic upgrade head && cd ..
 ```
 
-Windows PowerShell equivalent for the environment file:
+On Windows PowerShell, use these in place of the `source` and `cp` lines:
 
 ```powershell
+.\.venv\Scripts\Activate.ps1
 Copy-Item .env.example .env
 ```
 
 Run quality checks with:
 
 ```bash
-ruff check ai tests
-ruff format --check ai tests
-mypy ai
 pytest
 ```
+
+The tests need no API key.
 
 Run the complete local demo in three PowerShell terminals after copying
 `.env.example` to `.env` and `frontend/.env.example` to `frontend/.env.local`:
@@ -330,7 +406,7 @@ Run the complete local demo in three PowerShell terminals after copying
 # Terminal 1: SQLAlchemy core API
 Set-Location backend
 ..\.venv\Scripts\python.exe -m alembic upgrade head
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir .. --env-file ..\.env --host 127.0.0.1 --port 8000 --reload
 
 # Terminal 2: AI/LangGraph/Whisper/Chroma service
 .\.venv\Scripts\python.exe -m uvicorn ai.main:create_app --factory --host 127.0.0.1 --port 8001 --reload
@@ -368,5 +444,4 @@ microphone control is enabled.
 
 ## License
 
-Proprietary. Replace this section with the hackathon team's chosen license before
-public distribution.
+MIT. See [LICENSE](LICENSE).
