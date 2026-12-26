@@ -15,7 +15,9 @@ RUN apt-get update \
 COPY requirements.txt /app/
 COPY backend/requirements.txt /app/backend/
 
+# Install CPU-only PyTorch first, because the default build adds gigabytes of GPU libraries
 RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r /app/requirements.txt
 
 # Copy only what the app runs, so a local .env or database never ends up in the image
