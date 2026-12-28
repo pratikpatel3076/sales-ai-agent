@@ -15,8 +15,14 @@ if settings.USE_SQLITE:
     logger.info(f"Database configuration: Using SQLite database at {DATABASE_URL}")
 else:
     DATABASE_URL = settings.DATABASE_URL
-    # Without this, an unreachable server blocks each request for minutes
-    engine_kwargs = {"connect_args": {"connect_timeout": 5}}
+    engine_kwargs = {
+        "connect_args": {
+            # Without this, an unreachable server blocks each request for minutes
+            "connect_timeout": 5,
+            # Prepared statements fail behind some connection poolers, so turn them off
+            "prepare_threshold": None,
+        }
+    }
     logger.info(f"Database configuration: Using PostgreSQL database")
 
 engine = create_engine(DATABASE_URL, **engine_kwargs)
