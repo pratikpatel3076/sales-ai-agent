@@ -1,0 +1,27 @@
+name: Docker
+
+# Building the image takes minutes, so only do it when something it depends on changes
+on:
+  push:
+    paths:
+      - .dockerignore
+      - .github/workflows/docker.yml
+      - backend/Dockerfile
+      - backend/requirements.txt
+      - requirements.txt
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -f backend/Dockerfile -t sales-ai-backend .
+      - run: docker run -d --name backend --env-file .env.example -p 8000:8000 sales-ai-backend
+      - name: Check that the app starts
+        run: curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+      - if: failure()
+        run: docker logs backend
