@@ -1,31 +1,46 @@
 """Liveness and readiness endpoints."""
 
 from typing import Annotated, Any, Dict
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from ai.api.dependencies import get_container
 from ai.config.container import ApplicationContainer
+from ai.config.logging import get_logger
 
 router = APIRouter(tags=["health"])
 
 
 @router.get("/health")
-async def health(
+def health(
+    request: Request,
+    response: Response,
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> Dict[str, Any]:
-    """Return liveness and configuration health status."""
+    """Return liveness and configuration health status, with a 503 if the database is down."""
+
+    # Only the backend sets this check. The standalone AI service has no database.
+    check_database = getattr(request.app.state, "check_database", None)
+    database_status = "not_checked"
+    if check_database is not None:
+        try:
+            check_database()
+            database_status = "connected"
+        except Exception as exc:
+            get_logger("health").warning("database_check_failed", error=str(exc))
+            database_status = "unavailable"
+            response.status_code = 503
 
     elevenlabs_status = "ready" if container.elevenlabs_service.is_configured() else "unconfigured"
     gemini_status = "ready" if container.settings.gemini_api_key else "unconfigured"
 
     return {
-        "status": "healthy",
+        "status": "unavailable" if database_status == "unavailable" else "healthy",
         "service": container.settings.app_name,
         "version": container.settings.app_version,
         "environment": container.settings.app_env.value,
         "ai": "ready",
-        "database": "connected",
+        "database": database_status,
         "elevenlabs": elevenlabs_status,
         "gemini": gemini_status,
         "dependencies": {

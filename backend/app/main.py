@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.config import settings
-from app.db.database import get_db, engine
+from app.db.database import check_database, get_db, engine
 from app.db.base import AgentSession, Base, Customer, Call, Transcript, ConsentLog, ProductOffer, KYCDoc, Lead, Note, User
 from app.compliance.audit import log_pii_access
 from app.platform_api import router as platform_router, _serialize_customer
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     logger.info("=== Sales AI Backend Starting Up ===")
     app.state.container = build_container(get_settings())
+    app.state.check_database = check_database
     if settings.APP_ENV == "production":
         if not settings.AUTH_REQUIRED or not settings.JWT_SECRET or not settings.INTERNAL_API_KEY:
             raise RuntimeError("Production requires AUTH_REQUIRED, JWT_SECRET, and INTERNAL_API_KEY")

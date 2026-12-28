@@ -8,3 +8,5 @@ def test_health_endpoint(settings: Settings) -> None:
         response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
+    # The standalone AI service has no database of its own, so it must not claim one
+    assert response.json()["database"] == "not_checked"
