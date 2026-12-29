@@ -11,25 +11,34 @@ from ai.config.logging import get_logger
 router = APIRouter(tags=["health"])
 
 
+def get_database_status(request: Request) -> str:
+    """Check the database and return "connected", "unavailable" or "not_checked"."""
+
+    # Only the backend sets this check. The standalone AI service has no database.
+    check_database = getattr(request.app.state, "check_database", None)
+    if check_database is None:
+        return "not_checked"
+    try:
+        check_database()
+    except Exception as exc:
+        get_logger("health").warning("database_check_failed", error=str(exc))
+        return "unavailable"
+    return "connected"
+
+
+DatabaseStatus = Annotated[str, Depends(get_database_status)]
+
+
 @router.get("/health")
 def health(
-    request: Request,
     response: Response,
+    database_status: DatabaseStatus,
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> Dict[str, Any]:
     """Return liveness and configuration health status, with a 503 if the database is down."""
 
-    # Only the backend sets this check. The standalone AI service has no database.
-    check_database = getattr(request.app.state, "check_database", None)
-    database_status = "not_checked"
-    if check_database is not None:
-        try:
-            check_database()
-            database_status = "connected"
-        except Exception as exc:
-            get_logger("health").warning("database_check_failed", error=str(exc))
-            database_status = "unavailable"
-            response.status_code = 503
+    if database_status == "unavailable":
+        response.status_code = 503
 
     elevenlabs_status = "ready" if container.elevenlabs_service.is_configured() else "unconfigured"
     gemini_status = "ready" if container.settings.gemini_api_key else "unconfigured"
@@ -53,6 +62,7 @@ def health(
 
 @router.get("/ready")
 async def readiness(
+    database_status: DatabaseStatus,
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> Dict[str, Any]:
     """Check readiness across vector store, DB persistence, Gemini LLM, and ElevenLabs."""
@@ -70,6 +80,10 @@ async def readiness(
         is_ready = False
         degraded_reasons.append("Vector store unavailable")
 
+    if database_status == "unavailable":
+        is_ready = False
+        degraded_reasons.append("Database unavailable")
+
     # Check ElevenLabs configuration
     if container.elevenlabs_service.is_configured():
         dependencies["elevenlabs"] = {"status": "ready", "detail": "API key configured"}
@@ -86,16 +100,17 @@ async def readiness(
         return {
             "status": "healthy",
             "ai": "ready",
-            "database": "connected",
+            "database": database_status,
             "elevenlabs": dependencies["elevenlabs"]["status"],
             "dependencies": dependencies,
         }
     else:
         return JSONResponse(
-            status_code=200,
+            status_code=503 if database_status == "unavailable" else 200,
             content={
                 "status": "degraded",
                 "ai": "degraded",
+                "database": database_status,
                 "reason": ", ".join(degraded_reasons),
                 "dependencies": dependencies,
             },

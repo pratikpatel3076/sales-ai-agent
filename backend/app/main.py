@@ -24,7 +24,7 @@ from app.scheduler.worker import scheduler_loop
 from ai.config.container import build_container
 from ai.config.settings import get_settings
 from ai.api.websocket import router as websocket_router
-from ai.api.health import router as ai_health_router
+from ai.api.health import DatabaseStatus, router as ai_health_router
 from ai.api.copilot import router as copilot_router
 from ai.api.knowledge import router as knowledge_router
 
@@ -217,12 +217,13 @@ def read_root():
 # --- REST Endpoints registered via APIRouter ---
 
 @api_router.get("/health", tags=["System"])
-def health_check():
+def health_check(database_status: DatabaseStatus):
+    # Always a 200: the UI reads auth_required from here, and skips the login page if this fails
     return {
         "success": True,
         "message": "System health check successful",
         "data": {
-            "status": "healthy",
+            "status": "unavailable" if database_status == "unavailable" else "healthy",
             "env": settings.APP_ENV,
             "auth_required": settings.AUTH_REQUIRED,
             "database": engine.dialect.name,
