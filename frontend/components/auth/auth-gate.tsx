@@ -4,7 +4,8 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { authApi, clearAccessToken, coreApi, getAccessToken } from "@/lib/api/client";
+import { ErrorState } from "@/components/states/state-panel";
+import { ApiError, authApi, clearAccessToken, coreApi, getAccessToken } from "@/lib/api/client";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -23,23 +24,26 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     retry: false,
   });
 
-  useEffect(() => {
-    if (!authRequired) return;
-    if (!hasToken || identity.isError) {
-      clearAccessToken();
-      router.replace("/login");
-    }
-  }, [authRequired, hasToken, identity.isError, router]);
+  // Only a 401 means the session is bad. Any other error means the server couldn't check it.
+  const sessionRejected = identity.error instanceof ApiError && identity.error.status === 401;
+  const needsLogin = authRequired && (!hasToken || sessionRejected);
 
-  if (health.isPending) {
+  useEffect(() => {
+    if (!needsLogin) return;
+    clearAccessToken();
+    router.replace("/login");
+  }, [needsLogin, router]);
+
+  const failedCheck = health.isLoadingError ? health : identity.isLoadingError && !needsLogin ? identity : null;
+  if (failedCheck) {
     return (
-      <div className="grid min-h-screen place-items-center bg-slate-50 text-slate-500 dark:bg-slate-950">
-        <Loader2 className="size-6 animate-spin" aria-label="Checking workspace access" />
-      </div>
+      <main className="grid min-h-screen place-items-center bg-slate-50 p-5 dark:bg-slate-950">
+        <ErrorState title="Can't reach the server" description="We couldn't check your access. Try again in a moment." retry={() => void failedCheck.refetch()} />
+      </main>
     );
   }
 
-  if (authRequired && hasToken && identity.isPending) {
+  if (health.isPending || needsLogin || (authRequired && !identity.data)) {
     return (
       <div className="grid min-h-screen place-items-center bg-slate-50 text-slate-500 dark:bg-slate-950">
         <Loader2 className="size-6 animate-spin" aria-label="Checking workspace access" />
