@@ -1,22 +1,14 @@
 import pytest
-from app.db.base import Base, Call, Customer, KYCDoc, Transcript, User
+from app.db.base import Call, Customer, KYCDoc, Transcript, User
 from app.db.database import get_db
 from app.main import app
 from app.security import hash_password
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 
 @pytest.fixture()
-def api_database():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
+def api_database(engine):
     session_factory = sessionmaker(bind=engine)
     session = session_factory()
 
@@ -30,8 +22,6 @@ def api_database():
     finally:
         app.dependency_overrides.clear()
         session.close()
-        Base.metadata.drop_all(bind=engine)
-        engine.dispose()
 
 
 def test_customer_endpoint_returns_transparently_decrypted_kyc(api_database):

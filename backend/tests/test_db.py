@@ -1,32 +1,14 @@
-import os
 import uuid
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
-from app.db.database import Base
 from app.db.base import Customer, Call, Transcript, ConsentLog, ProductOffer
 
-TEST_DB_URL = "sqlite:///./test_temp_db.db"
-
 @pytest.fixture(name="db_session")
-def fixture_db_session():
-    # Setup SQLite test DB
-    engine = create_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
-    Base.metadata.create_all(bind=engine)
-    
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    
+def fixture_db_session(engine):
+    session = sessionmaker(bind=engine)()
     yield session
-    
     session.close()
-    Base.metadata.drop_all(bind=engine)
-    # Clean up test DB file
-    if os.path.exists("./test_temp_db.db"):
-        try:
-            os.remove("./test_temp_db.db")
-        except Exception:
-            pass
 
 
 def test_customer_creation_and_encryption(db_session):
@@ -126,7 +108,7 @@ def test_consent_logging(db_session):
 
 def test_safe_vector_type(db_session):
     """Verify that SafeVector stores and retrieves lists of floats."""
-    embedding_data = [0.1, -0.2, 0.35, -0.99]
+    embedding_data = [0.1, -0.2, 0.35, -0.99] * 96  # Postgres only accepts 384 numbers
     offer = ProductOffer(
         name="Zero Interest Pay-in-3",
         type="pay_in_3",
@@ -138,4 +120,4 @@ def test_safe_vector_type(db_session):
     
     fetched = db_session.query(ProductOffer).filter(ProductOffer.name == "Zero Interest Pay-in-3").first()
     assert fetched is not None
-    assert fetched.embedding == embedding_data
+    assert list(fetched.embedding) == pytest.approx(embedding_data)

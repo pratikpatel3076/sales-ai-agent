@@ -2,23 +2,15 @@ import datetime as dt
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.db.base import Base, ProductOffer
+from app.db.base import ProductOffer
 from app.db.database import get_db
 from app.main import app
 
 
 @pytest.fixture()
-def platform_client():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
+def platform_client(engine):
     factory = sessionmaker(bind=engine)
 
     def override_get_db():
@@ -34,8 +26,6 @@ def platform_client():
             yield client
     finally:
         app.dependency_overrides.clear()
-        Base.metadata.drop_all(bind=engine)
-        engine.dispose()
 
 
 def test_database_backed_call_to_crm_workflow(platform_client: TestClient):
