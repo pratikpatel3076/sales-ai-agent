@@ -366,7 +366,7 @@ def seed_database():
         if call_priya and not db.query(ConsentLog).filter(ConsentLog.customer_id == priya.id).first():
             db.add(ConsentLog(id=uuid.uuid4(), call_id=call_priya.id, customer_id=priya.id, consent_given=True, ip_address="127.0.0.1"))
         if call_ananya and not db.query(ConsentLog).filter(ConsentLog.customer_id == ananya.id).first():
-            db.add(ConsentLog(id=uuid.uuid4(), call_id=ananya.id, customer_id=ananya.id, consent_given=True, ip_address="127.0.0.1"))
+            db.add(ConsentLog(id=uuid.uuid4(), call_id=call_ananya.id, customer_id=ananya.id, consent_given=True, ip_address="127.0.0.1"))
         db.commit()
 
         # 11. FollowUps
