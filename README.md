@@ -399,6 +399,14 @@ pytest
 
 The tests need no API key.
 
+To check the login page in a real browser, run this from `frontend/`:
+
+```bash
+npx playwright install chromium  # First time only
+npm run build
+npm run test:e2e
+```
+
 Run the complete local demo in three PowerShell terminals after copying
 `.env.example` to `.env` and `frontend/.env.example` to `frontend/.env.local`:
 
