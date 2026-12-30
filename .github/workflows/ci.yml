@@ -57,6 +57,9 @@ jobs:
       - run: pip install -r requirements.txt
       - run: alembic upgrade head
         working-directory: backend
+      - name: Check that every model change has a migration
+        run: alembic check
+        working-directory: backend
       - run: python scripts/seed_demo_data.py
       - name: Check that the app starts
         run: |

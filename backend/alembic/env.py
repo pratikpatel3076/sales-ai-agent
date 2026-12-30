@@ -10,6 +10,8 @@ from alembic import context
 # Add app directory to sys.path so we can import app modules
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+import pgvector.sqlalchemy  # noqa: F401  Lets Alembic compare vector columns
+
 from app.config import settings
 from app.db.database import Base
 
